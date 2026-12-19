@@ -1,0 +1,6 @@
+import {test} from 'node:test';import assert from 'node:assert/strict';import {blank,stale,label,eta,pickModel,pct,summary} from '../src/usage.ts'
+const example=remaining=>({...blank(),enabled:true,checked:1000,snapshot:{groups:[{name:'Codex',short:{remaining:88,reset:1800},week:{remaining,reset:90000}}],resets:null,expires:null}})
+test('no sample activity for disconnected provider',()=>{assert.equal(label(blank(),1000),'未连接');assert.doesNotMatch(summary(blank(),1000),/%/)})
+test('reset boundary and failed refresh invalidate the snapshot',()=>{const s=example(70);assert.equal(stale(s,1799),false);assert.equal(stale(s,1800),true);assert.equal(stale({...s,error:'offline'},1200),true);assert.equal(stale(s,999),true);assert.equal(eta(1800,1800),'等待重新确认')})
+test('unknown time and subpercent balances',()=>{assert.equal(eta(null,0),'重置时间未知');assert.equal(pct(0),'0');assert.equal(pct(.2),'<1');assert.equal(pct(99.99),'>99')})
+test('an exhausted weekly window blocks a recommendation but stale data cannot',()=>{let s=example(0);assert.equal(pickModel('排查超时','均衡',[s,example(90)],1000).source,1);assert.equal(pickModel('排查超时','均衡',[s,example(90)],1800).source,0);assert.equal(pickModel('补测试','均衡',[s,s],1000).allBlocked,true)})
