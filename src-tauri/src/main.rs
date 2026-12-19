@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod agy;
 mod codex;
+mod profile;
 mod sources;
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -88,7 +89,47 @@ fn open_reference(url: String) -> Result<(), String> {
 const FLAGS: StateFlags = StateFlags::SIZE
     .union(StateFlags::POSITION)
     .union(StateFlags::MAXIMIZED);
+
+#[cfg(test)]
+#[test]
+fn packaged_context_has_main_window_and_icon() {
+    let ctx: tauri::Context<tauri::Wry> = tauri::generate_context!();
+    let window = &ctx.config().app.windows[0];
+    assert_eq!(window.label, "main");
+    assert!(
+        !window.create,
+        "profile selection must precede WebView2 creation"
+    );
+    assert!(ctx.default_window_icon().is_some());
+    #[cfg(not(debug_assertions))]
+    assert!(ctx.assets().get(&"index.html".into()).is_some());
+}
+
+fn report_startup_failure(reason: &str) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK};
+    let message = format!(
+        "Tern 启动失败\n\n{}",
+        reason.chars().take(1500).collect::<String>()
+    );
+    let wide: Vec<u16> = message.encode_utf16().chain([0]).collect();
+    // Even an error before WebView2 is ready must be visible in the GUI build.
+    unsafe {
+        MessageBoxW(
+            std::ptr::null_mut(),
+            wide.as_ptr(),
+            windows_sys::w!("Tern"),
+            MB_ICONERROR | MB_OK,
+        );
+    }
+}
+
 fn main() {
+    let previous = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        previous(info);
+        let reason = info.payload_as_str().unwrap_or("应用初始化时发生异常。");
+        report_startup_failure(reason);
+    }));
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             bring_back(app)
@@ -100,7 +141,15 @@ fn main() {
         )
         .manage(HideOnClose(AtomicBool::new(true)))
         .setup(|app| {
-            app.manage(sources::Sources::new(app.path().app_local_data_dir()?));
+            let (profile, portable) = profile::prepare(app.handle())?;
+            app.manage(sources::Sources::new(profile.clone(), portable));
+            let config = &app.config().app.windows[0];
+            let main = tauri::WebviewWindowBuilder::from_config(app, config)?
+                .data_directory(profile.clone())
+                .build()
+                .map_err(|e| format!("无法创建窗口：{e}\n数据目录：{}", profile.display()))?;
+            // The primary window must not depend on successful frontend IPC to appear.
+            main.show()?;
             let show = MenuItem::with_id(app, "open", "打开 Tern", true, None::<&str>)?;
             let refresh = MenuItem::with_id(app, "refresh", "刷新订阅额度", true, None::<&str>)?;
             let exit = MenuItem::with_id(app, "exit", "退出 Tern", true, None::<&str>)?;
@@ -152,5 +201,8 @@ fn main() {
             sources::refresh
         ])
         .run(tauri::generate_context!())
-        .expect("Tern failed to start");
+        .unwrap_or_else(|e| {
+            report_startup_failure(&e.to_string());
+            std::process::exit(1)
+        });
 }

@@ -103,7 +103,7 @@ fn init(db: Connection) -> rusqlite::Result<Connection> {
     Ok(db)
 }
 impl Sources {
-    pub fn new(dir: PathBuf) -> Self {
+    pub fn new(dir: PathBuf, portable: bool) -> Self {
         let db = fs::create_dir_all(&dir)
             .ok()
             .and_then(|_| Connection::open(dir.join("tern.db")).and_then(init).ok());
@@ -119,9 +119,10 @@ impl Sources {
                     .flatten()
                 })
                 .map(PathBuf::from);
+            // Never auto-execute a path loaded from a potentially copied portable database.
             Mutex::new(Entry {
                 candidate: active.clone().or_else(|| discover(i)),
-                active,
+                active: if portable { None } else { active },
                 ..Entry::default()
             })
         });
