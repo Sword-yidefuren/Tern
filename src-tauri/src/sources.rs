@@ -33,6 +33,8 @@ fn discover(i: usize) -> Option<PathBuf> {
         let mut v = vec![
             home.join(".codex/bin/codex.exe"),
             home.join(".local/bin/codex.exe"),
+            local.join("Programs/OpenAI/Codex/bin/codex.exe"),
+            local.join("Programs/OpenAI/Codex/resources/codex.exe"),
             local.join("Programs/Codex/resources/codex.exe"),
             local.join("Microsoft/WindowsApps/codex.exe"),
         ];
@@ -62,6 +64,7 @@ fn discover(i: usize) -> Option<PathBuf> {
         v
     } else {
         vec![
+            local.join("agy/bin/agy.exe"),
             home.join(".local/bin/agy.exe"),
             home.join(".antigravity/antigravity/bin/agy.exe"),
             home.join(".antigravity/bin/agy.exe"),
