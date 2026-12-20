@@ -16,7 +16,7 @@ function pref<T>(key:string,init:T){
  watch(state,v=>{try{localStorage.setItem(key,JSON.stringify(v))}catch{statusError.value='设置保存失败，请检查本地存储'}},{deep:true})
  return state
 }
-const theme=pref('theme','system'),hide=pref('tray',true),auto=pref('auto',true),reduced=pref('reduced',false),slim=pref('collapsed',false),saved=pref<string[]>('saved',[]),read=pref<number[]>('read',[])
+const theme=pref('theme','system'),hide=pref('tray',true),reduced=pref('reduced',false),slim=pref('collapsed',false),saved=pref<string[]>('saved',[]),read=pref<number[]>('read',[])
 const os=matchMedia('(prefers-color-scheme:dark)'),darkSystem=ref(os.matches),dark=computed(()=>theme.value==='system'?darkSystem.value:theme.value==='dark')
 os.onchange=()=>darkSystem.value=os.matches
 const small=matchMedia('(max-width:760px)'),opened=ref(false),maxed=ref(false),splash=ref(true),splashOut=ref(false)
@@ -31,7 +31,7 @@ type Panel='search'|'article'|'resource'|'model'|'detail'|'settings'|'choose'|'a
 const names:Record<Panel,string>={search:'搜索',article:'情报中心',resource:'工具箱',model:'模型图鉴',detail:'订阅额度',settings:'设置',choose:'帮我选模型',answer:'推荐结果 · 本地规则',forget:'断开连接',reset:'清空阅读记录',connect:'确认连接'}
 const page=ref<Page>('home'),panel=ref<Panel>('settings'),filter=ref('全部'),dlg=ref<HTMLDialogElement>(),idx=ref(0),query=ref(''),task=ref(''),mode=ref('均衡'),error=ref(''),note=ref(''),pending=ref(false)
 const navs=Object.keys(pages) as Page[],filters=computed(()=>({home:[],news:['全部','未读','模型动态','额度变化','地区政策'],models:['全部','ChatGPT','Antigravity'],quota:[],tools:['全部','提示词','Skill','插件','前沿观察'],save:[]})[page.value])
-const sub=computed(()=>({home:'',quota:'5 小时和每周额度分开显示，分别按官方返回的时间重置。',models:'模型能力与消耗为定性参考，以客户端实际可选项为准。',news:'2026 年 12 月精选 · 内置阅读，暂未接入实时更新。',tools:'适合下一次任务的工具、提示词和阅读。',save:'保存在这台电脑，方便下次接着看。'})[page.value])
+const sub=computed(()=>({home:'',quota:'5 小时和每周额度分开显示，分别按官方返回的时间重置。',models:'模型能力与消耗为定性参考，以客户端实际可选项为准。',news:'内置精选 · 官方实时来源接入中。',tools:'适合下一次任务的工具、提示词和阅读。',save:'保存在这台电脑，方便下次接着看。'})[page.value])
 const date=computed(()=>new Date(now.value*1000)),greeting=computed(()=>{const h=date.value.getHours();return h<5?'夜深了':h<11?'早上好':h<14?'中午好':h<18?'下午好':'晚上好'})
 const stamp=(t:number)=>new Date(t*1000).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false})
 const unread=computed(()=>stories.filter((_,i)=>!read.value.includes(i)).length)
@@ -68,7 +68,7 @@ function ask(){if(!task.value.trim()){void pop('choose');return}void pop('answer
 async function copy(text:string){try{await navigator.clipboard.writeText(text);toast('已复制到剪贴板')}catch{error.value='复制失败，请手动选择文字复制。'}}
 function reset(){saved.value=[];read.value=[];go('home');toast('已清空收藏和已读记录')}
 function keydown(e:KeyboardEvent){if(e.isComposing)return;if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();void pop('search')}if(e.key==='Escape')opened.value=false}
-onMounted(async()=>{window.addEventListener('keydown',keydown);closeMode(hide.value);intro();void start(()=>auto.value);const w=frame;if(w){await w.show();const update=async()=>maxed.value=await w.isMaximized();await update();await w.onResized(update)}})
+onMounted(async()=>{window.addEventListener('keydown',keydown);closeMode(hide.value);intro();void start();const w=frame;if(w){await w.show();const update=async()=>maxed.value=await w.isMaximized();await update();await w.onResized(update)}})
 </script>
 <template>
  <div v-if="splash" id="splash" :class="{out:splashOut}" v-html="bird(74)"/>
@@ -95,7 +95,7 @@ onMounted(async()=>{window.addEventListener('keydown',keydown);closeMode(hide.va
      </button></div>
      <div v-if="page==='quota'" class="brief"><h2>最近记录 · 周额度已用</h2><div class="grid space"><div class="tile" v-for="(s,i) in slots" :key="i"><h3>{{providers[i].name}}</h3><div v-if="s.history.length" class="chart"><div class="bar" v-for="[d,name,v] in s.history.slice().reverse()" :key="d" :title="`${d} · ${name}`"><b>{{Math.round(v)}}%</b><i :style="{height:Math.max(1,v*.78)+'%'}"/><span>{{d.slice(5)}}</span></div></div><p v-else>暂无记录。首次成功获取周额度后会在这里显示。</p></div></div><div class="note">每个来源只记录首页展示组的每日最后一次周用量，最多保留 7 天。切换账号前请先断开连接，以免混合记录。</div></div>
     </template>
-    <div v-if="page==='news'" class="between section"><small>{{unread}} 条未读</small><button :disabled="unread===0" class="plain small" @click="read=stories.map((_,i)=>i)">全部已读</button></div>
+     <div v-if="page==='news'" class="between section"><small>{{unread}} 条未读</small><button :disabled="unread===0" class="plain small" @click="read=stories.map((_,i)=>i)">全部已读</button></div>
     <div v-if="filters.length" class="filters"><button class="filter" v-for="v in filters" :key="v" :class="{on:v===filter}" @click="filter=v">{{v}}</button></div>
     <div v-if="page==='models'" class="grid"><template v-for="(m,i) in models" :key="i"><button class="tile" v-if="filter==='全部'||(filter==='ChatGPT'?'o':'g')===m[1]" @click="pop('model',i)"><div class="between"><div class="brand row"><i v-html="logo(m[1],23)"/>{{m[0]}}</div><i v-html="ic('right',17)"/></div><p>{{m[3]}}</p><div class="between"><span class="badge">{{m[2]}}</span><small>{{m[4]}} · 消耗{{m[5]}}</small></div></button></template></div>
     <div v-else-if="page!=='quota'" :class="{brief:page==='home'}"><div v-if="page==='home'" class="section between"><h2>情报精选</h2><button class="more" @click="go('news')">查看全部 <i v-html="ic('arrow',16)"/></button></div>
@@ -112,7 +112,7 @@ onMounted(async()=>{window.addEventListener('keydown',keydown);closeMode(hide.va
    <template v-if="panel==='detail'||panel==='connect'||panel==='forget'">
     <div class="brand row"><i v-html="logo(p.id,28)"/>{{p.name}}<span class="badge">{{label(primary,now)}}</span></div>
     <template v-if="panel==='forget'"><p>将停止查询 {{p.name}} 并清除本机该来源的用量记录。官方客户端的登录和订阅不受影响。</p><div class="between"><button class="ctrl" @click="pop('detail',idx)">返回</button><button class="solid" :disabled="pending" @click="manage(false)">断开并清空</button></div></template>
-    <template v-else-if="panel==='connect'"><p>请核对下面的程序确实来自官方。确认后，Tern 会运行它来查询当前登录账号的用量；不会发送模型任务，也不会兑换重置机会。</p><div class="info">{{primary.candidate}}</div><p>只在本地保存来源路径、日期、模型组和周已用百分比。{{auto?'每 10 分钟自动查询，可在设置关闭。':'仅启动和手动刷新时查询。'}}</p><div class="between"><button class="ctrl" @click="pop('detail',idx)">取消</button><button class="solid" :disabled="pending" @click="manage(true)">{{pending?'查询中…':'确认并查询'}}</button></div></template>
+     <template v-else-if="panel==='connect'"><p>请核对下面的程序确实来自官方。确认后，Tern 会运行它来查询当前登录账号的用量；不会发送模型任务，也不会兑换重置机会。</p><div class="info">{{primary.candidate}}</div><p>只在本地保存来源路径、日期、模型组和周已用百分比。连接后只在你点击「刷新额度」或从托盘选择刷新时查询。</p><div class="between"><button class="ctrl" @click="pop('detail',idx)">取消</button><button class="solid" :disabled="pending" @click="manage(true)">{{pending?'查询中…':'确认并查询'}}</button></div></template>
     <template v-else>
      <p v-if="!native">请在 Windows 应用中连接官方工具，浏览器预览不会访问账号。</p>
      <div v-if="primary.error" class="info space">{{primary.error}}</div>
@@ -127,9 +127,8 @@ onMounted(async()=>{window.addEventListener('keydown',keydown);closeMode(hide.va
    <template v-else-if="panel==='settings'"><h3>外观</h3><div class="filters"><button v-for="(n,i) in ['跟随系统','浅色','深色']" :key="n" class="filter" :class="{on:theme===['system','light','dark'][i]}" @click="theme=['system','light','dark'][i]">{{n}}</button></div>
     <div class="between detail">减少动效<button class="switch" role="switch" aria-label="减少动效" :aria-checked="reduced" @click="reduced=!reduced"><i/></button></div>
     <div v-if="native" class="between detail">关闭窗口时收到托盘<button class="switch" role="switch" aria-label="关闭窗口时收到托盘" :aria-checked="hide" @click="hide=!hide"><i/></button></div>
-    <div v-if="native" class="between detail">每 10 分钟刷新已连接的订阅<button class="switch" role="switch" aria-label="自动刷新" :aria-checked="auto" @click="auto=!auto"><i/></button></div>
     <div class="between detail">启动画面<button class="ctrl" @click="dlg?.close();intro()">重新播放</button></div><div class="between detail">阅读记录与收藏<button class="ctrl" @click="pop('reset')">清空</button></div>
-     <div class="info">Tern · {{appVersion}}<br>订阅按授权查询。情报和工具为内置精选，选型采用本地规则，输入的任务不会上传。</div><button v-if="native" class="plain space" @click="quit">退出 Tern</button>
+     <div class="info">Tern · {{appVersion}}<br>额度按需手动查询。情报和工具为内置精选，选型采用本地规则，输入的任务不会上传。</div><button v-if="native" class="plain space" @click="quit">退出 Tern</button>
    </template>
    <template v-else-if="panel==='reset'"><p>清空本机所有收藏和已读记录？订阅连接与主题不变。</p><div class="between"><button class="ctrl" @click="pop('settings')">返回</button><button class="solid" @click="reset">确认清空</button></div></template>
    <template v-else-if="panel==='article'||panel==='resource'">

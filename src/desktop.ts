@@ -2,7 +2,7 @@ import {isTauri,invoke} from '@tauri-apps/api/core'
 import {getCurrentWindow} from '@tauri-apps/api/window'
 import {listen} from '@tauri-apps/api/event'
 import {reactive,ref} from 'vue'
-import {blank, type Source,type Snapshot,stale} from './usage'
+import {blank, type Source,type Snapshot} from './usage'
 
 export const native=isTauri(),frame=native?getCurrentWindow():null
 export const now=ref(Math.floor(Date.now()/1000)),slots=reactive([blank(),blank()]);
@@ -21,11 +21,9 @@ export async function update(i:number){const s=slots[i];now.value=Math.floor(Dat
  try{const data=await invoke<Snapshot>('refresh',{i});s.snapshot=data;s.checked=now.value=Math.floor(Date.now()/1000);s.error='';await load()}
  catch(e){s.error=errorText(e)}finally{s.busy=false}}
 export function refreshAll(){return Promise.all(slots.map((_,i)=>update(i)))}
-export async function start(auto:()=>boolean){
- const tick=()=>{now.value=Math.floor(Date.now()/1000);if(auto())slots.forEach((s,i)=>{const delta=now.value-s.attempt;
- // Failed/expired replies back off to normal cadence instead of polling endlessly.
- if(s.enabled&&(delta>=600||delta<0||(!s.error&&delta>=60&&stale(s,now.value)&&!stale(s,s.checked))))void update(i)})}
+export async function start(){
+ const tick=()=>{now.value=Math.floor(Date.now()/1000)}
  setInterval(tick,15000);window.addEventListener('focus',tick);
  if(!native)return;
- try{await load();await listen('refresh-quota',()=>void refreshAll());await refreshAll()}catch(e){statusError.value=errorText(e)}
+ try{await load();await listen('refresh-quota',()=>void refreshAll())}catch(e){statusError.value=errorText(e)}
 }
