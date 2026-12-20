@@ -140,6 +140,7 @@ fn main() {
                 .with_state_flags(FLAGS)
                 .build(),
         )
+        .plugin(tauri_plugin_notification::init())
         .manage(HideOnClose(AtomicBool::new(true)))
         .setup(|app| {
             let (profile, portable) = profile::prepare(app.handle())?;

@@ -4,6 +4,7 @@ import {ic,bird,logo,art} from './art'
 import {stories,models,resources,pages,demos} from './catalog'
 import {native,frame,now,slots,statusError,errorText,start,closeMode,link,quit,selectExe,consent,forget,refreshAll} from './desktop'
 import {invoke} from '@tauri-apps/api/core'
+import {isPermissionGranted,requestPermission,sendNotification} from '@tauri-apps/plugin-notification'
 import {providers,stale,label,summary,pickModel} from './usage'
 import Meters from './Meters.vue'
 import day from './day.jpg'
@@ -17,7 +18,7 @@ function pref<T>(key:string,init:T){
  watch(state,v=>{try{localStorage.setItem(key,JSON.stringify(v))}catch{statusError.value='设置保存失败，请检查本地存储'}},{deep:true})
  return state
 }
-const theme=pref('theme','system'),hide=pref('tray',true),reduced=pref('reduced',false),slim=pref('collapsed',false),saved=pref<string[]>('saved',[]),read=pref<number[]>('read',[])
+const theme=pref('theme','system'),hide=pref('tray',true),reduced=pref('reduced',false),slim=pref('collapsed',false),saved=pref<string[]>('saved',[]),read=pref<number[]>('read',[]),newsPush=pref('news-push',true),newsSeen=pref<string[]>('news-seen',[])
 const os=matchMedia('(prefers-color-scheme:dark)'),darkSystem=ref(os.matches),dark=computed(()=>theme.value==='system'?darkSystem.value:theme.value==='dark')
 os.onchange=()=>darkSystem.value=os.matches
 const small=matchMedia('(max-width:760px)'),opened=ref(false),maxed=ref(false),splash=ref(true),splashOut=ref(false)
@@ -37,11 +38,26 @@ const date=computed(()=>new Date(now.value*1000)),greeting=computed(()=>{const h
 const stamp=(t:number)=>new Date(t*1000).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false})
 type NewsItem={title:string;source:string;category:string;kind:'official'|'community';date:string;summary:string;plain:string;impact:string;url:string}
 const liveNews=ref<NewsItem[]>([]),newsBusy=ref(false),newsError=ref('')
+function quotaNews(item:NewsItem){return /额度|重置|用量|quota|limit|reset|usage/i.test(`${item.title} ${item.summary} ${item.plain}`)}
+async function pushQuotaNews(items:NewsItem[],initial=false){
+ const keys=items.map(item=>`${item.url}|${item.title}`),previous=new Set(newsSeen.value),fresh=items.filter(item=>!previous.has(`${item.url}|${item.title}`)&&quotaNews(item))
+ newsSeen.value=Array.from(new Set([...newsSeen.value,...keys])).slice(-240)
+ if(initial||!newsPush.value||!fresh.length||!native)return
+ let granted=await isPermissionGranted()
+ if(!granted){const permission=await requestPermission();granted=permission==='granted'}
+ if(!granted)return
+ const item=fresh[0],extra=fresh.length>1?`，还有 ${fresh.length-1} 条相关消息`:''
+ await sendNotification({title:'Tern · 额度更新线索',body:`${item.title}${extra}\n${item.plain}`})
+}
+async function pollQuotaNews(initial=false){
+ if(!native||newsBusy.value)return
+ try{const items=await invoke<NewsItem[]>('fetch_news');liveNews.value=items;await pushQuotaNews(items,initial)}catch{}
+}
 async function updateNews(){
  if(!native){toast('请在 Windows 应用中更新情报');return}
  if(newsBusy.value)return
  newsBusy.value=true;newsError.value=''
- try{liveNews.value=await invoke<NewsItem[]>('fetch_news');toast(`已更新 ${liveNews.value.length} 条官方与社区线索`)}
+ try{liveNews.value=await invoke<NewsItem[]>('fetch_news');await pushQuotaNews(liveNews.value);toast(`已更新 ${liveNews.value.length} 条官方与社区线索`)}
  catch(e){newsError.value=errorText(e);toast('情报源暂时不可用')}
  finally{newsBusy.value=false}
 }
@@ -79,7 +95,7 @@ function ask(){if(!task.value.trim()){void pop('choose');return}void pop('answer
 async function copy(text:string){try{await navigator.clipboard.writeText(text);toast('已复制到剪贴板')}catch{error.value='复制失败，请手动选择文字复制。'}}
 function reset(){saved.value=[];read.value=[];go('home');toast('已清空收藏和已读记录')}
 function keydown(e:KeyboardEvent){if(e.isComposing)return;if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();void pop('search')}if(e.key==='Escape')opened.value=false}
-onMounted(async()=>{window.addEventListener('keydown',keydown);closeMode(hide.value);intro();void start();const w=frame;if(w){await w.show();const update=async()=>maxed.value=await w.isMaximized();await update();await w.onResized(update)}})
+onMounted(async()=>{window.addEventListener('keydown',keydown);closeMode(hide.value);intro();void start();void pollQuotaNews(true);window.setInterval(()=>void pollQuotaNews(),15*60*1000);const w=frame;if(w){await w.show();const update=async()=>maxed.value=await w.isMaximized();await update();await w.onResized(update)}})
 </script>
 <template>
  <div v-if="splash" id="splash" :class="{out:splashOut}" v-html="bird(74)"/>
@@ -139,9 +155,10 @@ onMounted(async()=>{window.addEventListener('keydown',keydown);closeMode(hide.va
    </template>
    <template v-else-if="panel==='settings'"><h3>外观</h3><div class="filters"><button v-for="(n,i) in ['跟随系统','浅色','深色']" :key="n" class="filter" :class="{on:theme===['system','light','dark'][i]}" @click="theme=['system','light','dark'][i]">{{n}}</button></div>
     <div class="between detail">减少动效<button class="switch" role="switch" aria-label="减少动效" :aria-checked="reduced" @click="reduced=!reduced"><i/></button></div>
-    <div v-if="native" class="between detail">关闭窗口时收到托盘<button class="switch" role="switch" aria-label="关闭窗口时收到托盘" :aria-checked="hide" @click="hide=!hide"><i/></button></div>
+     <div v-if="native" class="between detail">关闭窗口时收到托盘<button class="switch" role="switch" aria-label="关闭窗口时收到托盘" :aria-checked="hide" @click="hide=!hide"><i/></button></div>
+     <div v-if="native" class="between detail">额度刷新消息提醒<button class="switch" role="switch" aria-label="额度刷新消息提醒" :aria-checked="newsPush" @click="newsPush=!newsPush"><i/></button></div>
     <div class="between detail">启动画面<button class="ctrl" @click="dlg?.close();intro()">重新播放</button></div><div class="between detail">阅读记录与收藏<button class="ctrl" @click="pop('reset')">清空</button></div>
-     <div class="info">Tern · {{appVersion}}<br>额度按需手动查询。情报和工具为内置精选，选型采用本地规则，输入的任务不会上传。</div><button v-if="native" class="plain space" @click="quit">退出 Tern</button>
+      <div class="info">Tern · {{appVersion}}<br>额度仍按需手动查询。提醒只检查公开情报，不读取账号、不执行模型任务。提醒默认每 15 分钟检查一次，关闭 Tern 后不会在后台运行。</div><button v-if="native" class="plain space" @click="quit">退出 Tern</button>
    </template>
    <template v-else-if="panel==='reset'"><p>清空本机所有收藏和已读记录？订阅连接与主题不变。</p><div class="between"><button class="ctrl" @click="pop('settings')">返回</button><button class="solid" @click="reset">确认清空</button></div></template>
    <template v-else-if="panel==='article'||panel==='resource'">
