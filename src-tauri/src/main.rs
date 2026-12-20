@@ -1,10 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-mod agy;
-mod codex;
 mod profile;
 mod news;
-mod sources;
-use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{
     menu::{Menu, MenuItem},
@@ -12,24 +8,6 @@ use tauri::{
     Emitter, Manager,
 };
 use tauri_plugin_window_state::{AppHandleExt, StateFlags};
-
-#[derive(Serialize, Deserialize, Debug)]
-pub struct Snapshot {
-    pub groups: Vec<Group>,
-    pub resets: Option<u32>,
-    pub expires: Option<i64>,
-}
-#[derive(Serialize, Deserialize, Debug)]
-pub struct Group {
-    pub name: String,
-    pub short: Option<Window>,
-    pub week: Option<Window>,
-}
-#[derive(Serialize, Deserialize, Debug)]
-pub struct Window {
-    pub remaining: f64,
-    pub reset: Option<i64>,
-}
 
 struct HideOnClose(AtomicBool);
 #[tauri::command]
@@ -143,8 +121,7 @@ fn main() {
         .plugin(tauri_plugin_notification::init())
         .manage(HideOnClose(AtomicBool::new(true)))
         .setup(|app| {
-            let (profile, portable) = profile::prepare(app.handle())?;
-            app.manage(sources::Sources::new(profile.clone(), portable));
+            let (profile, _) = profile::prepare(app.handle())?;
             let config = &app.config().app.windows[0];
             let main = tauri::WebviewWindowBuilder::from_config(app, config)?
                 .data_directory(profile.clone())
@@ -153,7 +130,7 @@ fn main() {
             // The primary window must not depend on successful frontend IPC to appear.
             main.show()?;
             let show = MenuItem::with_id(app, "open", "打开 Tern", true, None::<&str>)?;
-            let refresh = MenuItem::with_id(app, "refresh", "刷新订阅额度", true, None::<&str>)?;
+            let refresh = MenuItem::with_id(app, "refresh-news", "检查新情报", true, None::<&str>)?;
             let exit = MenuItem::with_id(app, "exit", "退出 Tern", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&show, &refresh, &exit])?;
             TrayIconBuilder::new()
@@ -164,8 +141,8 @@ fn main() {
                 .on_menu_event(|app, e| match e.id.as_ref() {
                     "open" => bring_back(app),
                     "exit" => app.exit(0),
-                    "refresh" => {
-                        let _ = app.emit("refresh-quota", ());
+                    "refresh-news" => {
+                        let _ = app.emit("refresh-news", ());
                     }
                     _ => (),
                 })
@@ -196,11 +173,6 @@ fn main() {
             close_behavior,
             quit,
             open_reference,
-            sources::sources,
-            sources::pick,
-            sources::connect,
-            sources::disconnect,
-            sources::refresh,
             news::fetch_news
         ])
         .run(tauri::generate_context!())
