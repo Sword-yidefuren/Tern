@@ -35,7 +35,7 @@ const navs=Object.keys(pages) as Page[],filters=computed(()=>({home:[],news:['�
 const sub=computed(()=>({home:'',quota:'5 小时和每周额度分开显示，分别按官方返回的时间重置。',models:'模型能力与消耗为定性参考，以客户端实际可选项为准。',news:'官方来源 + 社区线索手动更新 · 社区内容标记待确认。',tools:'适合下一次任务的工具、提示词和阅读。',save:'保存在这台电脑，方便下次接着看。'})[page.value])
 const date=computed(()=>new Date(now.value*1000)),greeting=computed(()=>{const h=date.value.getHours();return h<5?'夜深了':h<11?'早上好':h<14?'中午好':h<18?'下午好':'晚上好'})
 const stamp=(t:number)=>new Date(t*1000).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false})
-type NewsItem={title:string;source:string;category:string;kind:'official'|'community';date:string;summary:string;url:string}
+type NewsItem={title:string;source:string;category:string;kind:'official'|'community';date:string;summary:string;plain:string;impact:string;url:string}
 const liveNews=ref<NewsItem[]>([]),newsBusy=ref(false),newsError=ref('')
 async function updateNews(){
  if(!native){toast('请在 Windows 应用中更新情报');return}
@@ -107,7 +107,7 @@ onMounted(async()=>{window.addEventListener('keydown',keydown);closeMode(hide.va
      <div v-if="page==='quota'" class="brief"><h2>最近记录 · 周额度已用</h2><div class="grid space"><div class="tile" v-for="(s,i) in slots" :key="i"><h3>{{providers[i].name}}</h3><div v-if="s.history.length" class="chart"><div class="bar" v-for="[d,name,v] in s.history.slice().reverse()" :key="d" :title="`${d} · ${name}`"><b>{{Math.round(v)}}%</b><i :style="{height:Math.max(1,v*.78)+'%'}"/><span>{{d.slice(5)}}</span></div></div><p v-else>暂无记录。首次成功获取周额度后会在这里显示。</p></div></div><div class="note">每个来源只记录首页展示组的每日最后一次周用量，最多保留 7 天。切换账号前请先断开连接，以免混合记录。</div></div>
     </template>
      <div v-if="page==='news'" class="between section"><small>{{unread}} 条未读</small><div class="row"><button class="plain small" :disabled="newsBusy" @click="updateNews">{{newsBusy?'更新中…':'更新情报'}}</button><button :disabled="unread===0" class="plain small" @click="read=stories.map((_,i)=>i)">全部已读</button></div></div>
-     <div v-if="page==='news'&&liveNews.length" class="live-news"><div class="section"><h2>刚刚更新</h2></div><button v-for="item in liveNews" :key="item.url+item.title" class="live-item" @click="link(item.url)"><div class="between"><h3>{{item.title}} <span v-if="item.kind==='community'" class="badge community-badge">社区线索 · 待确认</span></h3><i v-html="ic('ext',15)"/></div><div class="meta">{{item.source}} · {{item.category}}{{item.date?` · ${item.date}`:''}}</div><p>{{item.summary||'打开来源查看完整内容。'}}</p></button></div>
+     <div v-if="page==='news'&&liveNews.length" class="live-news"><div class="section"><h2>刚刚更新</h2></div><button v-for="item in liveNews" :key="item.url+item.title" class="live-item" @click="link(item.url)"><div class="between"><h3>{{item.title}} <span v-if="item.kind==='community'" class="badge community-badge">社区线索 · 待确认</span></h3><i v-html="ic('ext',15)"/></div><div class="meta">{{item.source}} · {{item.category}}{{item.date?` · ${item.date}`:''}}</div><p class="plain-line"><b>人话</b>{{item.plain}}</p><p class="impact-line"><b>对你</b>{{item.impact}}</p><details><summary>查看原文摘要</summary><p>{{item.summary||'打开来源查看完整内容。'}}</p></details></button></div>
     <div v-if="page==='news'&&newsError" class="info news-error">{{newsError}} 内置情报仍然可用。社区线索不会影响官方内容。</div>
     <div v-if="filters.length" class="filters"><button class="filter" v-for="v in filters" :key="v" :class="{on:v===filter}" @click="filter=v">{{v}}</button></div>
     <div v-if="page==='models'" class="grid"><template v-for="(m,i) in models" :key="i"><button class="tile" v-if="filter==='全部'||(filter==='ChatGPT'?'o':'g')===m[1]" @click="pop('model',i)"><div class="between"><div class="brand row"><i v-html="logo(m[1],23)"/>{{m[0]}}</div><i v-html="ic('right',17)"/></div><p>{{m[3]}}</p><div class="between"><span class="badge">{{m[2]}}</span><small>{{m[4]}} · 消耗{{m[5]}}</small></div></button></template></div>
@@ -145,7 +145,7 @@ onMounted(async()=>{window.addEventListener('keydown',keydown);closeMode(hide.va
    </template>
    <template v-else-if="panel==='reset'"><p>清空本机所有收藏和已读记录？订阅连接与主题不变。</p><div class="between"><button class="ctrl" @click="pop('settings')">返回</button><button class="solid" @click="reset">确认清空</button></div></template>
    <template v-else-if="panel==='article'||panel==='resource'">
-    <template v-if="panel==='article'"><div class="articleart" v-html="art(idx)"/><h2>{{story[0]}}</h2><small>{{meta(story)}}</small><p>{{story[4]}}</p><p>{{story[5]}}</p><div class="info"><h3>对你的影响</h3>{{story[6]}}</div></template>
+   <template v-if="panel==='article'"><div class="articleart" v-html="art(idx)"/><h2>{{story[0]}}</h2><small>{{meta(story)}}</small><div class="info"><h3>先说结论</h3>{{story[4]}}</div><p><b>具体变化</b><br>{{story[5]}}</p><div class="info"><h3>对你的影响</h3>{{story[6]}}</div></template>
     <template v-else><h2>{{resource[0]}}</h2><p>{{resource[2]}}</p><div class="info">{{resource[3]}}</div></template>
     <div class="between space"><button v-if="panel==='resource'&&!resource[4]" class="solid" @click="copy(resource[3])">复制提示词</button><button v-else class="ctrl" @click="link(panel==='article'?story[7]:resource[4])">阅读原文 <i v-html="ic('ext',16)"/></button><button class="icon" title="收藏或取消收藏" @click="fav(key)" v-html="ic('save',18,saved.includes(key))"/></div>
    </template>

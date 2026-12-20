@@ -17,6 +17,8 @@ pub struct NewsItem {
     pub kind: String,
     pub date: String,
     pub summary: String,
+    pub plain: String,
+    pub impact: String,
     pub url: String,
 }
 
@@ -106,8 +108,17 @@ fn fetch_agy() -> Result<String, String> {
 }
 
 fn clean(value: Option<String>, max: usize) -> String {
-    value
-        .unwrap_or_default()
+    let mut text = String::new();
+    let mut tag = false;
+    for c in value.unwrap_or_default().chars() {
+        match c {
+            '<' => tag = true,
+            '>' if tag => tag = false,
+            _ if !tag => text.push(c),
+            _ => (),
+        }
+    }
+    text
         .replace("\r", " ")
         .replace('\n', " ")
         .split_whitespace()
@@ -116,6 +127,37 @@ fn clean(value: Option<String>, max: usize) -> String {
         .chars()
         .take(max)
         .collect()
+}
+
+fn explain(title: &str, category: &str, kind: &str) -> (String, String) {
+    if kind == "community" {
+        return (
+            "有人提前透露，额度可能会在这个时间恢复。".into(),
+            "先看你自己的账号是否真的恢复，不要只凭视频安排使用。".into(),
+        );
+    }
+    if title.contains("额度") || title.contains("重置") || category == "额度变化" {
+        return (
+            "简单说，这是在讲可用次数、剩余额度或恢复时间。".into(),
+            "你只需要关心自己的额度有没有变化，其他套餐细节可以先跳过。".into(),
+        );
+    }
+    if title.contains("模型") || title.contains("GPT") || title.contains("Gemini") || category == "模型动态" {
+        return (
+            "简单说，这是某个 AI 模型的上线、升级或下线消息。".into(),
+            "只有你正在使用这个模型时才需要关注，是否开放要以你的账号为准。".into(),
+        );
+    }
+    if title.contains("CLI") || title.contains("命令行") || title.contains("工具") {
+        return (
+            "简单说，这是工具程序的更新说明。".into(),
+            "如果你没有用这个工具，可以先跳过，不会影响普通聊天。".into(),
+        );
+    }
+    (
+        "简单说，这是产品或服务的一条更新说明。".into(),
+        "暂时不用操作，除非它正好涉及你正在使用的功能。".into(),
+    )
 }
 
 fn parse_feed(raw: &str, source: &str, category: &str) -> Vec<NewsItem> {
@@ -127,13 +169,17 @@ fn parse_feed(raw: &str, source: &str, category: &str) -> Vec<NewsItem> {
             let title = clean(item.title, 140);
             let url = clean(item.link, 500);
             if title.is_empty() || !url.starts_with("https://") { return None }
+            let kind = "official";
+            let (plain, impact) = explain(&title, category, kind);
             Some(NewsItem {
                 title,
                 source: source.to_owned(),
                 category: category.to_owned(),
-                kind: "official".to_owned(),
+                kind: kind.to_owned(),
                 date: clean(item.pub_date, 80),
                 summary: clean(item.description, 260),
+                plain,
+                impact,
                 url,
             })
         })
@@ -143,12 +189,13 @@ fn parse_feed(raw: &str, source: &str, category: &str) -> Vec<NewsItem> {
 
 fn parse_markdown(raw: &str, source: &str, category: &str, url: &str) -> Vec<NewsItem> {
     let mut result = Vec::new();
-    let mut title = None;
+    let mut title: Option<String> = None;
     let mut summary = String::new();
     for line in raw.lines() {
         if let Some(next) = line.strip_prefix("## ").or_else(|| line.strip_prefix("### ")) {
             if let Some(title) = title.take() {
-                result.push(NewsItem { title, source: source.to_owned(), category: category.to_owned(), kind: "official".into(), date: String::new(), summary: clean(Some(std::mem::take(&mut summary)), 260), url: url.to_owned() });
+                let (plain, impact) = explain(&title, category, "official");
+                result.push(NewsItem { title, source: source.to_owned(), category: category.to_owned(), kind: "official".into(), date: String::new(), summary: clean(Some(std::mem::take(&mut summary)), 260), plain, impact, url: url.to_owned() });
                 if result.len() >= 8 { break }
             }
             title = Some(clean(Some(next.to_owned()), 140));
@@ -160,7 +207,8 @@ fn parse_markdown(raw: &str, source: &str, category: &str, url: &str) -> Vec<New
     }
     if result.len() < 8 {
         if let Some(title) = title {
-            result.push(NewsItem { title, source: source.to_owned(), category: category.to_owned(), kind: "official".into(), date: String::new(), summary: clean(Some(summary), 260), url: url.to_owned() });
+            let (plain, impact) = explain(&title, category, "official");
+            result.push(NewsItem { title, source: source.to_owned(), category: category.to_owned(), kind: "official".into(), date: String::new(), summary: clean(Some(summary), 260), plain, impact, url: url.to_owned() });
         }
     }
     result
@@ -168,14 +216,16 @@ fn parse_markdown(raw: &str, source: &str, category: &str, url: &str) -> Vec<New
 
 fn parse_agy(raw: &str) -> Vec<NewsItem> {
     let mut result = Vec::new();
-    let mut title = None;
+    let mut title: Option<String> = None;
     let mut summary = String::new();
     for line in raw.lines() {
         let trimmed = line.trim();
         let is_version = trimmed.ends_with(':') && trimmed.chars().next().is_some_and(|c| c.is_ascii_digit());
         if is_version {
             if let Some(title) = title.take() {
-                result.push(NewsItem { title: format!("Antigravity CLI {title}"), source: "Antigravity".into(), category: "模型动态".into(), kind: "official".into(), date: String::new(), summary: clean(Some(std::mem::take(&mut summary)), 260), url: AGY_CHANGELOG_URL.into() });
+                let title = format!("Antigravity CLI {title}");
+                let (plain, impact) = explain(&title, "模型动态", "official");
+                result.push(NewsItem { title, source: "Antigravity".into(), category: "模型动态".into(), kind: "official".into(), date: String::new(), summary: clean(Some(std::mem::take(&mut summary)), 260), plain, impact, url: AGY_CHANGELOG_URL.into() });
                 if result.len() >= 8 { break }
             }
             title = Some(trimmed.trim_end_matches(':').to_owned());
@@ -186,7 +236,9 @@ fn parse_agy(raw: &str) -> Vec<NewsItem> {
     }
     if result.len() < 8 {
         if let Some(title) = title {
-            result.push(NewsItem { title: format!("Antigravity CLI {title}"), source: "Antigravity".into(), category: "模型动态".into(), kind: "official".into(), date: String::new(), summary: clean(Some(summary), 260), url: AGY_CHANGELOG_URL.into() });
+            let title = format!("Antigravity CLI {title}");
+            let (plain, impact) = explain(&title, "模型动态", "official");
+            result.push(NewsItem { title, source: "Antigravity".into(), category: "模型动态".into(), kind: "official".into(), date: String::new(), summary: clean(Some(summary), 260), plain, impact, url: AGY_CHANGELOG_URL.into() });
         }
     }
     result
@@ -209,15 +261,19 @@ pub async fn fetch_news() -> Result<Vec<NewsItem>, String> {
                 items.extend(parse_feed(&raw, source, category));
             }
         }
-        items.extend(COMMUNITY_ITEMS.iter().map(|(title, source, date, summary, url)| NewsItem {
+        items.extend(COMMUNITY_ITEMS.iter().map(|(title, source, date, summary, url)| {
+            let (plain, impact) = explain(title, "社区线索", "community");
+            NewsItem {
             title: (*title).to_owned(),
             source: (*source).to_owned(),
             category: "社区线索".to_owned(),
             kind: "community".to_owned(),
             date: (*date).to_owned(),
             summary: (*summary).to_owned(),
+            plain,
+            impact,
             url: (*url).to_owned(),
-        }));
+        }}));
         (!items.is_empty()).then_some(items).ok_or("没有拿到可显示的官方情报".to_owned())
     })
     .await
@@ -236,6 +292,7 @@ mod tests {
         assert_eq!(items[0].title, "New model");
         assert_eq!(items[0].summary, "A useful update");
         assert_eq!(items[0].kind, "official");
+        assert!(items[0].plain.contains("简单说"));
     }
 
     #[test]
@@ -259,5 +316,8 @@ mod tests {
         assert_eq!(COMMUNITY_ITEMS[0].1, "B站 · AI日报 12.19");
         assert!(COMMUNITY_ITEMS[0].3.contains("社区线索"));
         assert!(COMMUNITY_ITEMS[0].4.starts_with("https://www.bilibili.com/"));
+        let (plain, impact) = super::explain(COMMUNITY_ITEMS[0].0, "社区线索", "community");
+        assert!(plain.contains("提前透露"));
+        assert!(impact.contains("账号"));
     }
 }
