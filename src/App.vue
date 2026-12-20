@@ -3,6 +3,7 @@ import {computed, onMounted, nextTick, ref, watch, watchEffect} from 'vue'
 import {ic,bird,logo,art} from './art'
 import {stories,models,resources,pages,demos} from './catalog'
 import {native,frame,now,slots,statusError,errorText,start,closeMode,link,quit,selectExe,consent,forget,refreshAll} from './desktop'
+import {invoke} from '@tauri-apps/api/core'
 import {providers,stale,label,summary,pickModel} from './usage'
 import Meters from './Meters.vue'
 import day from './day.jpg'
@@ -34,6 +35,16 @@ const navs=Object.keys(pages) as Page[],filters=computed(()=>({home:[],news:['�
 const sub=computed(()=>({home:'',quota:'5 小时和每周额度分开显示，分别按官方返回的时间重置。',models:'模型能力与消耗为定性参考，以客户端实际可选项为准。',news:'内置精选 · 官方实时来源接入中。',tools:'适合下一次任务的工具、提示词和阅读。',save:'保存在这台电脑，方便下次接着看。'})[page.value])
 const date=computed(()=>new Date(now.value*1000)),greeting=computed(()=>{const h=date.value.getHours();return h<5?'夜深了':h<11?'早上好':h<14?'中午好':h<18?'下午好':'晚上好'})
 const stamp=(t:number)=>new Date(t*1000).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false})
+type NewsItem={title:string;source:string;category:string;date:string;summary:string;url:string}
+const liveNews=ref<NewsItem[]>([]),newsBusy=ref(false),newsError=ref('')
+async function updateNews(){
+ if(!native){toast('请在 Windows 应用中更新情报');return}
+ if(newsBusy.value)return
+ newsBusy.value=true;newsError.value=''
+ try{liveNews.value=await invoke<NewsItem[]>('fetch_news');toast(`已更新 ${liveNews.value.length} 条官方情报`)}
+ catch(e){newsError.value=errorText(e);toast('官方情报暂时不可用')}
+ finally{newsBusy.value=false}
+}
 const unread=computed(()=>stories.filter((_,i)=>!read.value.includes(i)).length)
 const primary=computed(()=>slots[idx.value]),p=computed(()=>providers[idx.value]),story=computed(()=>stories[idx.value]),resource=computed(()=>resources[idx.value]),model=computed(()=>models[idx.value])
 const busy=computed(()=>slots.some(s=>s.busy)),connected=computed(()=>slots.some(s=>s.enabled)),msg=computed(()=>{if(!native)return '浏览器预览';if(!connected.value)return '点击卡片连接';if(busy.value)return '正在查询';if(slots.some(s=>s.error||stale(s,now.value)))return '部分数据待确认';const t=slots.map(s=>s.checked).filter(Boolean);return t.length?`${stamp(Math.min(...t))} 更新`:'等待查询'})
@@ -95,7 +106,9 @@ onMounted(async()=>{window.addEventListener('keydown',keydown);closeMode(hide.va
      </button></div>
      <div v-if="page==='quota'" class="brief"><h2>最近记录 · 周额度已用</h2><div class="grid space"><div class="tile" v-for="(s,i) in slots" :key="i"><h3>{{providers[i].name}}</h3><div v-if="s.history.length" class="chart"><div class="bar" v-for="[d,name,v] in s.history.slice().reverse()" :key="d" :title="`${d} · ${name}`"><b>{{Math.round(v)}}%</b><i :style="{height:Math.max(1,v*.78)+'%'}"/><span>{{d.slice(5)}}</span></div></div><p v-else>暂无记录。首次成功获取周额度后会在这里显示。</p></div></div><div class="note">每个来源只记录首页展示组的每日最后一次周用量，最多保留 7 天。切换账号前请先断开连接，以免混合记录。</div></div>
     </template>
-     <div v-if="page==='news'" class="between section"><small>{{unread}} 条未读</small><button :disabled="unread===0" class="plain small" @click="read=stories.map((_,i)=>i)">全部已读</button></div>
+     <div v-if="page==='news'" class="between section"><small>{{unread}} 条未读</small><div class="row"><button class="plain small" :disabled="newsBusy" @click="updateNews">{{newsBusy?'更新中…':'更新情报'}}</button><button :disabled="unread===0" class="plain small" @click="read=stories.map((_,i)=>i)">全部已读</button></div></div>
+    <div v-if="page==='news'&&liveNews.length" class="live-news"><div class="section"><h2>刚刚更新</h2></div><button v-for="item in liveNews" :key="item.url+item.title" class="live-item" @click="link(item.url)"><div class="between"><h3>{{item.title}}</h3><i v-html="ic('ext',15)"/></div><div class="meta">{{item.source}} · {{item.category}}{{item.date?` · ${item.date}`:''}}</div><p>{{item.summary||'打开官方来源查看完整内容。'}}</p></button></div>
+    <div v-if="page==='news'&&newsError" class="info news-error">{{newsError}} 内置情报仍然可用。</div>
     <div v-if="filters.length" class="filters"><button class="filter" v-for="v in filters" :key="v" :class="{on:v===filter}" @click="filter=v">{{v}}</button></div>
     <div v-if="page==='models'" class="grid"><template v-for="(m,i) in models" :key="i"><button class="tile" v-if="filter==='全部'||(filter==='ChatGPT'?'o':'g')===m[1]" @click="pop('model',i)"><div class="between"><div class="brand row"><i v-html="logo(m[1],23)"/>{{m[0]}}</div><i v-html="ic('right',17)"/></div><p>{{m[3]}}</p><div class="between"><span class="badge">{{m[2]}}</span><small>{{m[4]}} · 消耗{{m[5]}}</small></div></button></template></div>
     <div v-else-if="page!=='quota'" :class="{brief:page==='home'}"><div v-if="page==='home'" class="section between"><h2>情报精选</h2><button class="more" @click="go('news')">查看全部 <i v-html="ic('arrow',16)"/></button></div>

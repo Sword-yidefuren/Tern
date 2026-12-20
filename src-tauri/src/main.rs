@@ -2,6 +2,7 @@
 mod agy;
 mod codex;
 mod profile;
+mod news;
 mod sources;
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -198,7 +199,8 @@ fn main() {
             sources::pick,
             sources::connect,
             sources::disconnect,
-            sources::refresh
+            sources::refresh,
+            news::fetch_news
         ])
         .run(tauri::generate_context!())
         .unwrap_or_else(|e| {
