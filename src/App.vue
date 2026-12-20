@@ -8,6 +8,8 @@ import Meters from './Meters.vue'
 import day from './day.jpg'
 import night from './night.jpg'
 
+const appVersion = __APP_VERSION__
+
 function pref<T>(key:string,init:T){
  const state=ref<T>(init)
  try{const value=JSON.parse(localStorage.getItem(key)??'null');if(value!=null&&typeof value===typeof init&&Array.isArray(value)===Array.isArray(init))state.value=value}catch{}
@@ -127,7 +129,7 @@ onMounted(async()=>{window.addEventListener('keydown',keydown);closeMode(hide.va
     <div v-if="native" class="between detail">关闭窗口时收到托盘<button class="switch" role="switch" aria-label="关闭窗口时收到托盘" :aria-checked="hide" @click="hide=!hide"><i/></button></div>
     <div v-if="native" class="between detail">每 10 分钟刷新已连接的订阅<button class="switch" role="switch" aria-label="自动刷新" :aria-checked="auto" @click="auto=!auto"><i/></button></div>
     <div class="between detail">启动画面<button class="ctrl" @click="dlg?.close();intro()">重新播放</button></div><div class="between detail">阅读记录与收藏<button class="ctrl" @click="pop('reset')">清空</button></div>
-    <div class="info">Tern · 0.1.2<br>订阅按授权查询。情报和工具为内置精选，选型采用本地规则，输入的任务不会上传。</div><button v-if="native" class="plain space" @click="quit">退出 Tern</button>
+     <div class="info">Tern · {{appVersion}}<br>订阅按授权查询。情报和工具为内置精选，选型采用本地规则，输入的任务不会上传。</div><button v-if="native" class="plain space" @click="quit">退出 Tern</button>
    </template>
    <template v-else-if="panel==='reset'"><p>清空本机所有收藏和已读记录？订阅连接与主题不变。</p><div class="between"><button class="ctrl" @click="pop('settings')">返回</button><button class="solid" @click="reset">确认清空</button></div></template>
    <template v-else-if="panel==='article'||panel==='resource'">
