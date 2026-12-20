@@ -14,10 +14,21 @@ pub struct NewsItem {
     pub title: String,
     pub source: String,
     pub category: String,
+    pub kind: String,
     pub date: String,
     pub summary: String,
     pub url: String,
 }
+
+const COMMUNITY_ITEMS: [(&str, &str, &str, &str, &str); 1] = [
+    (
+        "Codex 额度明早 8 点前重置",
+        "B站 · AI日报 12.19",
+        "2026.12.19",
+        "视频说明提到 OpenAI Codex 负责人 Tibo 预告全局额度将在北京时间 12 月 20 日早上 8 点前到账。这是社区线索，先以账号实际用量和官方公告为准。",
+        "https://www.bilibili.com/zh-Hans/video/BV1RBULzGEB6/",
+    ),
+];
 
 #[derive(Debug, Deserialize)]
 struct Feed {
@@ -120,6 +131,7 @@ fn parse_feed(raw: &str, source: &str, category: &str) -> Vec<NewsItem> {
                 title,
                 source: source.to_owned(),
                 category: category.to_owned(),
+                kind: "official".to_owned(),
                 date: clean(item.pub_date, 80),
                 summary: clean(item.description, 260),
                 url,
@@ -136,7 +148,7 @@ fn parse_markdown(raw: &str, source: &str, category: &str, url: &str) -> Vec<New
     for line in raw.lines() {
         if let Some(next) = line.strip_prefix("## ").or_else(|| line.strip_prefix("### ")) {
             if let Some(title) = title.take() {
-                result.push(NewsItem { title, source: source.to_owned(), category: category.to_owned(), date: String::new(), summary: clean(Some(std::mem::take(&mut summary)), 260), url: url.to_owned() });
+                result.push(NewsItem { title, source: source.to_owned(), category: category.to_owned(), kind: "official".into(), date: String::new(), summary: clean(Some(std::mem::take(&mut summary)), 260), url: url.to_owned() });
                 if result.len() >= 8 { break }
             }
             title = Some(clean(Some(next.to_owned()), 140));
@@ -148,7 +160,7 @@ fn parse_markdown(raw: &str, source: &str, category: &str, url: &str) -> Vec<New
     }
     if result.len() < 8 {
         if let Some(title) = title {
-            result.push(NewsItem { title, source: source.to_owned(), category: category.to_owned(), date: String::new(), summary: clean(Some(summary), 260), url: url.to_owned() });
+            result.push(NewsItem { title, source: source.to_owned(), category: category.to_owned(), kind: "official".into(), date: String::new(), summary: clean(Some(summary), 260), url: url.to_owned() });
         }
     }
     result
@@ -163,7 +175,7 @@ fn parse_agy(raw: &str) -> Vec<NewsItem> {
         let is_version = trimmed.ends_with(':') && trimmed.chars().next().is_some_and(|c| c.is_ascii_digit());
         if is_version {
             if let Some(title) = title.take() {
-                result.push(NewsItem { title: format!("Antigravity CLI {title}"), source: "Antigravity".into(), category: "模型动态".into(), date: String::new(), summary: clean(Some(std::mem::take(&mut summary)), 260), url: AGY_CHANGELOG_URL.into() });
+                result.push(NewsItem { title: format!("Antigravity CLI {title}"), source: "Antigravity".into(), category: "模型动态".into(), kind: "official".into(), date: String::new(), summary: clean(Some(std::mem::take(&mut summary)), 260), url: AGY_CHANGELOG_URL.into() });
                 if result.len() >= 8 { break }
             }
             title = Some(trimmed.trim_end_matches(':').to_owned());
@@ -174,7 +186,7 @@ fn parse_agy(raw: &str) -> Vec<NewsItem> {
     }
     if result.len() < 8 {
         if let Some(title) = title {
-            result.push(NewsItem { title: format!("Antigravity CLI {title}"), source: "Antigravity".into(), category: "模型动态".into(), date: String::new(), summary: clean(Some(summary), 260), url: AGY_CHANGELOG_URL.into() });
+            result.push(NewsItem { title: format!("Antigravity CLI {title}"), source: "Antigravity".into(), category: "模型动态".into(), kind: "official".into(), date: String::new(), summary: clean(Some(summary), 260), url: AGY_CHANGELOG_URL.into() });
         }
     }
     result
@@ -197,6 +209,15 @@ pub async fn fetch_news() -> Result<Vec<NewsItem>, String> {
                 items.extend(parse_feed(&raw, source, category));
             }
         }
+        items.extend(COMMUNITY_ITEMS.iter().map(|(title, source, date, summary, url)| NewsItem {
+            title: (*title).to_owned(),
+            source: (*source).to_owned(),
+            category: "社区线索".to_owned(),
+            kind: "community".to_owned(),
+            date: (*date).to_owned(),
+            summary: (*summary).to_owned(),
+            url: (*url).to_owned(),
+        }));
         (!items.is_empty()).then_some(items).ok_or("没有拿到可显示的官方情报".to_owned())
     })
     .await
@@ -205,7 +226,7 @@ pub async fn fetch_news() -> Result<Vec<NewsItem>, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_agy, parse_feed, parse_markdown};
+    use super::{parse_agy, parse_feed, parse_markdown, COMMUNITY_ITEMS};
 
     #[test]
     fn feed_parser_keeps_only_https_items() {
@@ -214,6 +235,7 @@ mod tests {
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].title, "New model");
         assert_eq!(items[0].summary, "A useful update");
+        assert_eq!(items[0].kind, "official");
     }
 
     #[test]
@@ -230,5 +252,12 @@ mod tests {
         assert_eq!(items.len(), 2);
         assert_eq!(items[0].title, "Antigravity CLI 1.6.1");
         assert!(items[0].summary.contains("First change"));
+    }
+
+    #[test]
+    fn community_item_is_marked_as_unverified() {
+        assert_eq!(COMMUNITY_ITEMS[0].1, "B站 · AI日报 12.19");
+        assert!(COMMUNITY_ITEMS[0].3.contains("社区线索"));
+        assert!(COMMUNITY_ITEMS[0].4.starts_with("https://www.bilibili.com/"));
     }
 }
