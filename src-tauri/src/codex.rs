@@ -46,15 +46,25 @@ pub fn query(exe: &Path) -> Result<Snapshot, String> {
             .current_dir(std::env::temp_dir())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
+            .stderr(Stdio::piped())
             .spawn()
             .map_err(|_| "无法启动 Codex CLI")?,
     );
     let stdin = server.0.stdin.take().ok_or(IO_ERROR)?;
     let stdout = server.0.stdout.take().ok_or(IO_ERROR)?;
+    let stderr = server.0.stderr.take().ok_or(IO_ERROR)?;
 
     // Keep both blocking pipe operations off the thread that owns the deadline.
     let (tx, rx) = mpsc::sync_channel(1);
+    let (err_tx, err_rx) = mpsc::sync_channel(1);
+    thread::Builder::new()
+        .spawn(move || {
+            let mut bytes = Vec::new();
+            let _ = stderr.take(32 * 1024).read_to_end(&mut bytes);
+            let text = String::from_utf8_lossy(&bytes).trim().to_owned();
+            let _ = err_tx.send(text);
+        })
+        .map_err(|_| IO_ERROR)?;
     thread::Builder::new()
         .spawn(move || {
             let _ = tx.send(exchange(stdout, stdin));
@@ -70,7 +80,10 @@ pub fn query(exe: &Path) -> Result<Snapshot, String> {
     while Instant::now() < end && matches!(server.0.try_wait(), Ok(None)) {
         thread::sleep(Duration::from_millis(20));
     }
-    result.map_err(String::from)
+    result.map_err(|message| {
+        let stderr = err_rx.try_recv().unwrap_or_default();
+        if stderr.is_empty() { message.to_owned() } else { format!("{message}：{}", stderr.chars().take(500).collect::<String>()) }
+    })
 }
 
 fn send(out: &mut impl Write, message: Value) -> Result<(), &'static str> {
