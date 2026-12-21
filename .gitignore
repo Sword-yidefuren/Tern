@@ -10,3 +10,11 @@ release/
 *.pem
 *.local
 *.tsbuildinfo
+
+# Local-only reports, raw feedback and runtime data
+TernData/
+feedback-local/
+gongwentong_daily_*.json
+gongwentong_daily_*.txt
+push_config.json
+pushplus_config.json
