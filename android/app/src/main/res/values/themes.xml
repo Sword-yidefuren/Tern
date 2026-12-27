@@ -1,11 +1,12 @@
 <resources>
-    <style name="Tern" parent="android:style/Theme.Material.Light.NoActionBar">
+    <style name="TernBase" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:colorAccent">#B04728</item>
         <item name="android:fontFamily">sans</item>
         <item name="android:windowBackground">#F7F6F2</item>
         <item name="android:windowLightStatusBar">true</item>
-        <item name="android:windowLightNavigationBar">true</item>
-        <item name="android:navigationBarColor">#F7F6F2</item>
         <item name="android:statusBarColor">#F7F6F2</item>
+    </style>
+    <style name="Tern" parent="TernBase">
+        <item name="android:navigationBarColor">#212623</item>
     </style>
 </resources>

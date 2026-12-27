@@ -16,10 +16,13 @@ final class Sync {
     static long now() { return System.currentTimeMillis()/1000; }
 
     static String request(Feed f) throws IOException {
-        URL url = new URL("https://api.bilibili.com/x/web-interface/view?bvid=" + f.seed);
+        return request("https://api.bilibili.com/x/web-interface/view?bvid=" + f.seed);
+    }
+    static String request(String endpoint) throws IOException {
+        URL url = new URL(endpoint);
         HttpURLConnection con = (HttpURLConnection) url.openConnection();
         con.setInstanceFollowRedirects(false);
-        con.setRequestProperty("User-Agent","Tern/0.1 (Android)");
+        con.setRequestProperty("User-Agent","Tern/0.2 (Android)");
         con.setConnectTimeout(7000);
         con.setReadTimeout(9000);
         try {
@@ -27,7 +30,7 @@ final class Sync {
             try (InputStream stream = con.getInputStream(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
                 byte[] data = new byte[16384];
                 for (int n; (n=stream.read(data)) != -1;) {
-                    if (Thread.interrupted() || out.size() + n > 8388608) throw new InterruptedIOException();
+                    if (Thread.currentThread().isInterrupted() || out.size() + n > 8388608) throw new InterruptedIOException();
                     out.write(data,0,n);
                 }
                 return out.toString(StandardCharsets.UTF_8.name());

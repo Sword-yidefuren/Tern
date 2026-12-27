@@ -1,0 +1,6 @@
+<resources>
+    <style name="Tern" parent="TernBase">
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:navigationBarColor">#F7F6F2</item>
+    </style>
+</resources>

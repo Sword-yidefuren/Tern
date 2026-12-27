@@ -12,9 +12,12 @@ public final class OpenVideo extends Activity {
         Sync.prefs(c).edit().putBoolean("read:"+bv,true).apply();
     }
     static boolean launch(Activity a, String bv, long aid) {
+        return launch(a,bv,aid,-1);
+    }
+    static boolean launch(Activity a,String bv,long aid,int start) {
         if (!Feed.valid(bv)) return false;
-        if (VideoLinks.open(bv,aid,(url,pkg)->attempt(a,url,pkg))) return true;
-        String web = VideoLinks.web(bv);
+        if (VideoLinks.open(bv,aid,start,(url,pkg)->attempt(a,url,pkg))) return true;
+        String web = VideoLinks.web(bv)+(start<0?"":"?t="+start);
         ClipboardManager manager = a.getSystemService(ClipboardManager.class);
         manager.setPrimaryClip(ClipData.newPlainText("B 站视频",web));
         Toast.makeText(a,"无法打开，已复制原视频链接",Toast.LENGTH_LONG).show();

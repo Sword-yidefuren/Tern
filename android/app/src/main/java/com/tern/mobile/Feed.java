@@ -24,11 +24,13 @@ final class Feed {
     }
     static final class Video {
         final String bv, title, signal;
-        final long published, aid;
+        final long published, aid, cid;
+        final JSONObject raw;
         final int seconds;
         final Feed feed;
         Video(Feed feed, JSONObject v) throws JSONException {
             this.feed = feed;
+            raw = v; cid = v.optLong("cid");
             bv = v.getString("bv"); title = v.getString("title");
             seconds = v.optInt("duration"); published = v.getLong("time");
             aid = v.optLong("aid");
@@ -55,7 +57,7 @@ final class Feed {
                 long published = a.optLong("pubdate");
                 if (!valid(bv) || title.isEmpty() || title.length() > 512 || published <= 0 || published > now) continue;
                 items.add(new JSONObject().put("bv",bv).put("title",title).put("time",published)
-                        .put("duration",a.optInt("duration")).put("aid",e.optLong("aid")));
+                        .put("duration",a.optInt("duration")).put("aid",e.optLong("aid")).put("cid",e.optLong("cid")));
             }
         }
         items.sort((a,b) -> Long.compare(b.optLong("time"),a.optLong("time")));
