@@ -58,10 +58,12 @@ fn curl_path() -> Result<PathBuf, String> {
     path.is_file().then_some(path).ok_or("找不到系统 HTTPS 客户端".to_owned())
 }
 
-fn fetch(url: &str) -> Result<String, String> {
+pub(crate) fn fetch(url: &str) -> Result<String, String> {
     let mut command = Command::new(curl_path()?);
     command
         .args([
+            "--disable",
+            "--max-filesize", "8388608",
             "--fail-with-body",
             "--silent",
             "--show-error",

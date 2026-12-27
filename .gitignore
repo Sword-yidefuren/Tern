@@ -18,3 +18,24 @@ gongwentong_daily_*.json
 gongwentong_daily_*.txt
 push_config.json
 pushplus_config.json
+
+# Local handoffs, signing material and generated binaries
+docs/交接*.md
+*.keystore
+*.jks
+*.p12
+*.dpapi
+*.apk
+*.aab
+*.exe
+*.pdb
+*.msi
+local.properties
+key.properties
+signing.properties
+*.crt
+gongwentong_error_*.json
+*.bak
+*.db
+*.sqlite*
+*.secrets

@@ -40,6 +40,14 @@ pub fn prepare(app: &tauri::AppHandle) -> Result<(PathBuf, bool), String> {
         .ok()
         .and_then(|p| p.parent().map(|dir| dir.join("TernData")));
     if let Some(dir) = portable.as_ref() {
+        // Explicit opt-in next to the executable. Never read an arbitrary path from a file
+        // or quietly create an empty profile when a linked data directory goes missing.
+        if dir.with_file_name("use-existing-tern-data").is_file() {
+            if !dir.join("EBWebView").is_dir() {
+                return Err("找不到已有的 TernData，请检查数据目录链接。".into());
+            }
+            return Ok((dir.clone(), true));
+        }
         dirs.push(dir.clone())
     }
     let profile = select(&dirs, |path| {

@@ -1,6 +1,10 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-mod profile;
+mod bili;
+mod campus;
+mod intelligence;
+mod provider;
 mod news;
+mod profile;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::{
     menu::{Menu, MenuItem},
@@ -27,26 +31,62 @@ fn bring_back(app: &tauri::AppHandle) {
     }
 }
 
-#[tauri::command]
-fn open_reference(url: String) -> Result<(), String> {
-    let u = tauri::Url::parse(&url).map_err(|_| "链接无效")?;
+fn reference_url(url: &str) -> Result<tauri::Url, String> {
+    if url.len() > 4096
+        || !url.starts_with("https://")
+        || url.contains(['\\', '"'])
+        || url.chars().any(|c| c.is_control() || c.is_whitespace())
+    {
+        return Err("链接无效".into());
+    }
+    let u = tauri::Url::parse(url).map_err(|_| "链接无效")?;
+    let allowed = match u.host_str() {
+        Some("nbw.sztu.edu.cn") => campus::valid_url(url),
+        Some("www.bilibili.com") => {
+            let path = u.path().strip_prefix("/zh-Hans").unwrap_or(u.path());
+            u.fragment().is_none() && u.query().is_none_or(|query| {
+                query.strip_prefix("t=").is_some_and(|sec| {
+                    sec.bytes().all(|b| b.is_ascii_digit()) && sec.parse::<u32>().is_ok()
+                })
+            }) && path.strip_prefix("/video/BV").is_some_and(|id| {
+                let id = id.strip_suffix('/').unwrap_or(id);
+                id.len() == 10 && id.bytes().all(|b| b.is_ascii_alphanumeric())
+            })
+        }
+        Some(
+            "learn.chatgpt.com"
+            | "help.openai.com"
+            | "openai.com"
+            | "www.openai.com"
+            | "antigravity.google"
+            | "github.com"
+            | "latent.space"
+            | "developers.openai.com",
+        ) => true,
+        _ => false,
+    };
     if u.scheme() != "https"
-        || !matches!(
-            u.host_str(),
-            Some(
-                "learn.chatgpt.com"
-                    | "help.openai.com"
-                    | "antigravity.google"
-                    | "github.com"
-                    | "latent.space"
-                    | "developers.openai.com"
-            )
-        )
+        || !allowed
         || !u.username().is_empty()
         || u.password().is_some()
         || u.port().is_some()
     {
         return Err("不支持的链接".into());
+    }
+    Ok(u)
+}
+
+#[tauri::command]
+async fn open_reference(url: String) -> Result<(), String> {
+    let u = reference_url(&url)?;
+    tauri::async_runtime::spawn_blocking(move || open_browser(u))
+        .await
+        .map_err(|_| "打开浏览器中断".to_owned())?
+}
+
+fn open_browser(u: tauri::Url) -> Result<(), String> {
+    if u.host_str() == Some("www.bilibili.com") {
+        return campus::browser::open_video(&u);
     }
     let wide: Vec<u16> = u.as_str().encode_utf16().chain([0]).collect();
     // ShellExecute receives only a normalized, allowlisted HTTPS URL, not a command line.
@@ -68,6 +108,17 @@ fn open_reference(url: String) -> Result<(), String> {
 const FLAGS: StateFlags = StateFlags::SIZE
     .union(StateFlags::POSITION)
     .union(StateFlags::MAXIMIZED);
+
+#[cfg(test)]
+#[test]
+fn video_links_allow_only_time_offsets() {
+    for suffix in ["", "?t=0", "?t=268"] {
+        assert!(reference_url(&format!("https://www.bilibili.com/video/BV1MSSMz1ETi/{suffix}")).is_ok());
+    }
+    for suffix in ["?t=-1","?t=5&next=x","?t=", "#other","?next=x"] {
+        assert!(reference_url(&format!("https://www.bilibili.com/video/BV1MSSMz1ETi/{suffix}")).is_err());
+    }
+}
 
 #[cfg(test)]
 #[test]
@@ -122,7 +173,9 @@ fn main() {
         .manage(HideOnClose(AtomicBool::new(true)))
         .setup(|app| {
             let (profile, _) = profile::prepare(app.handle())?;
+            app.manage(intelligence::DataRoot(profile.clone()));
             let config = &app.config().app.windows[0];
+            bili::start(app.handle(), &profile);
             let main = tauri::WebviewWindowBuilder::from_config(app, config)?
                 .data_directory(profile.clone())
                 .build()
@@ -135,7 +188,7 @@ fn main() {
             let menu = Menu::with_items(app, &[&show, &refresh, &exit])?;
             TrayIconBuilder::new()
                 .icon(app.default_window_icon().unwrap().clone())
-                .tooltip("Tern · 个人 AI 情报站")
+                .tooltip("Tern · 个人信息中心")
                 .menu(&menu)
                 .show_menu_on_left_click(false)
                 .on_menu_event(|app, e| match e.id.as_ref() {
@@ -173,6 +226,20 @@ fn main() {
             close_behavior,
             quit,
             open_reference,
+            provider::ds_configured,
+            provider::ds_save_key,
+            provider::ds_delete_key,
+            provider::open_web,
+            intelligence::ds_brief,
+            intelligence::ds_usage,
+            campus::pick_campus_folder,
+            campus::disconnect_campus,
+            campus::campus_index,
+            campus::campus_report,
+            campus::browser::open_campus_original,
+            bili::bili_sync,
+            bili::bili_chapters,
+            bili::test_notification,
             news::fetch_news
         ])
         .run(tauri::generate_context!())

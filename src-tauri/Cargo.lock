@@ -3373,15 +3373,20 @@ dependencies = [
 
 [[package]]
 name = "tern"
-version = "0.1.12"
+version = "0.2.8"
 dependencies = [
  "quick-xml",
+ "regex",
  "serde",
+ "serde_json",
  "tauri",
  "tauri-build",
  "tauri-plugin-notification",
  "tauri-plugin-single-instance",
  "tauri-plugin-window-state",
+ "tauri-winrt-notification",
+ "time",
+ "windows",
  "windows-sys 0.61.2",
 ]
 
