@@ -35,9 +35,12 @@ public final class MainActivity extends Activity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         prefs=Sync.prefs(this);
+        school=SchoolSync.data(this);
+        SchoolSync.channel(this);
         Alerts.channels(this);
         if (state != null) tab=state.getInt("tab");
         init(state);
+        if(state==null && SchoolSync.OPEN.equals(getIntent().getAction())) {screen=2;tab=1;}
         LinearLayout page=column();
         page.setBackgroundColor(PAPER);
         if (Build.VERSION.SDK_INT>=30) {
@@ -86,13 +89,17 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onResume() {
         super.onResume();
+        school.registerOnSharedPreferenceChangeListener(schoolChange);
+        SchoolJob.schedule(this);
         scheduled=PollService.schedule(this);
         render(); clock.post(check);
     }
     @Override protected void onPause() {
+        school.unregisterOnSharedPreferenceChangeListener(schoolChange);
         clock.removeCallbacks(check); super.onPause();
     }
     private void sync(boolean manual) {
+        if(manual && screen==2 && tab!=2) {checkCampus();return;}
         if(!webBusy) {
             webBusy=true;
             OFFICIAL.execute(()->{
@@ -190,11 +197,11 @@ public final class MainActivity extends Activity {
         if(isDestroyed() || isFinishing()) return;
         heading.setText(PAGES[screen]);
         menu(navigation,PAGES,screen,true);
-        String[][] labels={{},{"B 站","官方","额度","未读"},{"看新增","本期全部"},{"收藏","学习进度","订阅"}};
+        String[][] labels={{},{"B 站","官方","额度","未读"},{"今日发布","全部","本地日报"},{"收藏","学习进度","订阅"}};
         menu(tabs,labels[screen],tab,false);
         list.removeAllViews();
         status.setText(screen==0?Feed.day(Sync.now()).format(DateTimeFormatter.ofPattern("M 月 d 日  EEEE",Locale.CHINA)):
-            screen==1?((tab==1?webBusy:busy)?"正在更新…":"北京时间"):screen==2?"本机日报":"仅本机 · 0.2.0");
+            screen==1?((tab==1?webBusy:busy)?"正在更新…":"北京时间"):screen==2?(tab==2?"本机日报":"学校在线"):"仅本机 · 0.2.1");
         if(screen==0) {
             section("今日投稿"); videos(true);
             section("公文通"); campus(true);
@@ -310,6 +317,9 @@ public final class MainActivity extends Activity {
     }
     private void web(String url,boolean campus) {
         if(!(campus?Campus.valid(url):Official.valid(url))) {toast("链接格式不受支持");return;}
+        if(campus && (school.contains("snapshot") || school.contains("tried"))) {
+            startActivity(new Intent(this,SchoolPage.class).putExtra("article",url));return;
+        }
         try {startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)));}
         catch(ActivityNotFoundException | SecurityException unavailable) {toast("没有可用的浏览器");}
     }
@@ -368,6 +378,11 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onActivityResult(int request,int result,Intent data) {
         super.onActivityResult(request,result,data);
+        if(request==25 && result==RESULT_OK) {
+            if(School.LOGIN.equals(school.getString("error","")))
+                school.edit().remove("tried").apply();
+            checkCampus();return;
+        }
         if(request!=24 || result!=RESULT_OK || data==null) return;
         ArrayList<Uri> uris=new ArrayList<>();
         ClipData clip=data.getClipData();
@@ -406,12 +421,125 @@ public final class MainActivity extends Activity {
                 wanted=view==null?null:view.date;
                 if(!days.isEmpty() && view==null) reportError="读取失败，请重新导入日报";
                 if(count<uris.size()) reportError=(uris.size()-count)+" 份未导入，请检查 JSON 格式、链接和采集记录";
-                if(count>0) {toast("已导入 "+count+" 份日报");if(screen==2) tab=0;}
+                if(count>0) {toast("已导入 "+count+" 份日报");if(screen==2) tab=2;archiveAll=false;}
                 render();
             });
         });
     }
+    private boolean checking,archiveAll;
+    private SharedPreferences school;
+    private final SharedPreferences.OnSharedPreferenceChangeListener schoolChange=(p,k)->render();
+    @Override protected void onNewIntent(Intent i) {
+        super.onNewIntent(i);
+        if(SchoolSync.OPEN.equals(i.getAction())) go(2,1);
+    }
+    private void checkCampus() {
+        if(checking) return;
+        checking=true;render();
+        Context app=getApplicationContext();
+        long generation=school.getLong("generation",0);
+        SchoolSync.WORK.execute(()->{
+            String result=SchoolSync.check(app,true,generation);
+            runOnUiThread(()->{
+                checking=false;
+                if(isDestroyed() || isFinishing()) return;
+                SchoolJob.schedule(this);
+                if(!result.isEmpty()) toast(result);
+                render();
+            });
+        });
+    }
+    private void clearOnline() {
+        new AlertDialog.Builder(this).setTitle("断开公文通？")
+            .setMessage("停止定时检查并清除 Tern 内学校网页的登录状态和在线列表。保留手动导入的日报和已收藏的条目。")
+            .setNegativeButton("取消",null).setPositiveButton("断开",(d,i)->{
+                SchoolSync.clear(this);
+                try {
+                    android.webkit.WebStorage.getInstance().deleteAllData();
+                    android.webkit.CookieManager.getInstance().removeAllCookies(ok->toast("已断开学校连接"));
+                } catch(RuntimeException e) {toast("已停止检查，请确认系统 WebView 状态");}
+                render();
+            }).show();
+    }
+    private void toggleSchool() {
+        if(school.getBoolean("automatic",false)) {
+            school.edit().putBoolean("automatic",false).apply();SchoolJob.schedule(this);render();return;
+        }
+        new AlertDialog.Builder(this).setTitle("开启低频检查？")
+            .setMessage("请先确认学校允许个人定时查看。周一至周五 8 至 20 点，每次至少间隔两小时，只读取列表首页。系统可能延迟检查。需要验证或访问受限时暂停。通知只显示数量。")
+            .setNegativeButton("取消",null).setPositiveButton("开启",(d,i)->{
+                school.edit().putBoolean("automatic",true).apply();
+                if(!SchoolJob.schedule(this)) {
+                    school.edit().putBoolean("automatic",false).apply();
+                    toast("未能启动后台检查");
+                }
+                render();
+            }).show();
+    }
+    private void openSchool() {
+        new AlertDialog.Builder(this).setTitle("打开校方网页")
+            .setMessage("请核对顶部域名，只在学校页面完成验证。Tern 不代填或保存学号、手机号和验证码。检查列表时会使用本机内置浏览器的有效登录状态。可随时断开。")
+            .setNegativeButton("取消",null).setPositiveButton("继续",(d,i)->
+                startActivityForResult(new Intent(this,SchoolPage.class),25)).show();
+    }
     private void campus(boolean home) {
+        if(!home && tab==2) {archive(false);return;}
+        boolean auto=school.getBoolean("automatic",false);
+        boolean paused=school.getBoolean("paused",false);
+        String error=school.getString("error","");
+        JSONObject snapshot;
+        try {snapshot=SchoolSync.previous(school);}
+        catch(JSONException e) {note("缓存无法读取，请断开后重新连接");list.addView(button("断开连接",v->clearOnline()));return;}
+        long at=snapshot.optLong("at");
+        boolean current=at>0 && Feed.day(at).toString().equals(today());
+        if(!home) {
+            LinearLayout controls=row();
+            grow(controls,button(checking?"正在检查…":"检查列表",v->checkCampus()));
+            grow(controls,button("校方网页 ↗",v->openSchool()));
+            list.addView(controls);
+            if((at>0 && !paused) || auto) {
+                list.addView(button(auto?"关闭自动检查":"开启自动检查",v->toggleSchool()));
+                if(auto && !Alerts.available(this,SchoolSync.CHANNEL)) {
+                    list.addView(button("通知未开启 · 系统设置",v->startActivity(
+                        new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                            .putExtra(Settings.EXTRA_APP_PACKAGE,getPackageName()))));
+                }
+            }
+            if(auto) note(paused?"自动检查已暂停，手动检查成功后恢复":"自动检查已开启 · 周一至周五 8 至 20 点");
+        }
+        if(!error.isEmpty()) note(error+(at>0?"。可在「全部」查看上次成功结果。":""));
+        if(home && !current && latest!=null && (at==0 || today().equals(latest.date))) {
+            archive(true);
+            list.addView(button("进入在线公文通  ›",v->go(2,0)));
+            return;
+        }
+        if(at==0) {
+            if(!home) note("点「检查列表」读取公文通首页。校外如需验证，点「校方网页」，登录后返回检查。首次读取静默，定时检查默认关闭。已有 JSON 文件可在「本地日报」中导入。");
+            else note("尚未连接在线列表");
+        } else {
+            note("上次成功  "+Feed.day(at)+" "+time(at)+(current?"":" · 非今日数据"));
+            boolean all=!home && tab==1;
+            JSONArray rows=snapshot.optJSONArray("rows");
+            int count=0,hidden=0;
+            List<JSONObject> display=new ArrayList<>();
+            for(int i=0;rows!=null && i<rows.length();i++) {
+                JSONObject r=rows.optJSONObject(i);
+                if(r==null || !Campus.valid(r.optString("url"))) continue;
+                if(!all && !today().equals(r.optString("date"))) continue;
+                count++;
+                if(!all && Campus.collapse(r.optString("title"),"")) hidden++;
+                else display.add(r);
+            }
+            if(all) section("最近列表 · "+count+" 条");
+            else if((current && error.isEmpty()) || count>0)
+                section("已读到今日发布 "+count+" 条"+(hidden>0?" · 收起 "+hidden+" 条":""));
+            for(JSONObject r:display) article(r,true);
+            if(!home) note("仅检查列表首页，按标题收起明确无关的内容。点「全部」也能查看收起项。");
+        }
+        if(home) list.addView(button(at==0?"连接公文通  ›":"查看全部公文  ›",v->go(2,at==0?0:1)));
+        else list.addView(button("断开并清除在线数据",v->clearOnline()));
+    }
+    private void archive(boolean home) {
         Campus report=home?latest:selected;
         if(!home) {
             LinearLayout options=row();
@@ -419,13 +547,16 @@ public final class MainActivity extends Activity {
                 grow(options,button("导入日报",v->pick()));
                 if(!dates.isEmpty()) grow(options,button("历史日期",v->
                     new AlertDialog.Builder(this).setTitle("选择日报").setItems(dates.toArray(new String[0]),
-                        (d,i)->{loadReports(Collections.emptyList(),dates.get(i),null);go(2,0);}).show()));
+                        (d,i)->{loadReports(Collections.emptyList(),dates.get(i),null);go(2,2);}).show()));
                 if(report!=null) grow(options,button("移除",v->
                     new AlertDialog.Builder(this).setTitle("移除 "+report.date+" 的本机副本？")
                         .setMessage("保留原文件和单独收藏的通知。").setNegativeButton("取消",null)
                         .setPositiveButton("移除",(d,i)->{loadReports(Collections.emptyList(),null,report.date);render();}).show()));
             }
             list.addView(options);
+            if(report!=null && report.known) list.addView(button(archiveAll?"只看本期新增":"查看本期全部",v->{
+                archiveAll=!archiveAll;limit=30;render();
+            }));
             if(reportError!=null) note(reportError);
         }
         if(importing) {note("正在读取本机日报…");return;}
@@ -435,7 +566,7 @@ public final class MainActivity extends Activity {
         } else {
             int hidden=report.added-report.visible.size();
             section(report.date+"   ·   "+(report.known?"新增 "+report.added+" 条"+(hidden==0?"":"，收起 "+hidden+" 条"):"新增数量未知"));
-            boolean all=!home && (tab==1 || !report.known);
+            boolean all=!home && (archiveAll || !report.known);
             if(!report.known) note(home?"缺少新增标记，请查看本期全部":"缺少新增标记，显示整期通知");
             if(all) note("本期共 "+report.all.size()+" 条，包含已收起的通知");
             int count=0;
@@ -446,7 +577,7 @@ public final class MainActivity extends Activity {
         }
         if(home) list.addView(button(report==null?"导入公文通日报  ›":"查看整期公文  ›",v->{
             if(latest!=null && selected!=latest) {selected=latest;wanted=latest.date;}
-            go(2,report==null?0:1);
+            archiveAll=true;go(2,2);
             if(report==null) pick();
         }));
         else note("同日导入会更新本机副本。日报和收藏仅保存在这台手机。仅收起明确无关的新增，原文访问可能需要校园网或登录。");
